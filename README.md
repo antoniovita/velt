@@ -1,510 +1,510 @@
-# Velt — Documentacao do codigo e fluxo completo
+# Velt - Tokenized Yield Vault Infrastructure
 
-Este README documenta o codigo do projeto inteiro, arquivo por arquivo, explicando o papel de cada contrato, funcao, estado e fluxo principal. O repositorio e um projeto Hardhat que implementa a infraestrutura on-chain para vaults ERC-4626 com factories, registries e strategies baseadas em templates curados.
+This README documents the entire project codebase, file by file, explaining the role of each contract, function, state, and main flow. The repository is a Hardhat project that implements the on-chain infrastructure for ERC-4626 vaults with factories, registries, and template-based curated strategies.
 
-## Visao geral do que existe no repo
+## Overview of what exists in the repo
 
-- `contracts/` contem todos os contratos Solidity do protocolo.
-- `contracts/interfaces/` guarda as interfaces publicas usadas pelos contratos.
-- `contracts/templates/` guarda templates de strategy clonaveis.
-- `contracts/factory/` guarda as factories para criar strategies e vaults (EIP-1167 clones).
-- `contracts/registry/` guarda registries para discovery e curadoria.
-- `contracts/handlers/` guarda handlers que constroem `initData` de templates.
-- `hardhat.config.ts` configura compiler e redes.
-- `scripts/` contem scripts auxiliares.
-- `ignition/` e `test/` contem arquivos de exemplo (Counter), nao relacionados aos contratos do Velt.
+- `contracts/` contains all Solidity contracts of the protocol.
+- `contracts/interfaces/` contains the public interfaces used by contracts.
+- `contracts/templates/` contains clonable strategy templates.
+- `contracts/factory/` contains factories to create strategies and vaults (EIP-1167 clones).
+- `contracts/registry/` contains registries for discovery and curation.
+- `contracts/handlers/` contains handlers that build `initData` for templates.
+- `hardhat.config.ts` configures compiler and networks.
+- `scripts/` contains helper scripts.
+- `ignition/` and `test/` contain example files (Counter), not related to the Velt contracts.
 
-## Como rodar localmente (hardhat)
+## How to run locally (hardhat)
 
-1) Instalar dependencias
+1) Install dependencies
 
 ```bash
 npm install
 ```
 
-2) Compilar
+2) Compile
 
 ```bash
 npx hardhat compile
 ```
 
-3) Testes
+3) Tests
 
 ```bash
 npx hardhat test
 ```
 
-Observacao: os testes atuais sao do exemplo `Counter` e nao ha contrato `Counter` em `contracts/`, entao esses testes nao devem passar sem ajustes.
+Note: the current tests are for the `Counter` example and there is no `Counter` contract in `contracts/`, so these tests should not pass without adjustments.
 
-## Configuracao Hardhat (`hardhat.config.ts`)
+## Hardhat configuration (`hardhat.config.ts`)
 
-- Plugin: `@nomicfoundation/hardhat-toolbox-mocha-ethers` para testes e integracao com ethers.
+- Plugin: `@nomicfoundation/hardhat-toolbox-mocha-ethers` for tests and ethers integration.
 - Solidity:
   - `version: 0.8.28`.
-  - `profiles.production` habilita optimizer (runs 200) para builds de producao.
+  - `profiles.production` enables optimizer (runs 200) for production builds.
 - Networks:
-  - `hardhatMainnet` e `hardhatOp` sao redes simuladas (EDR) para L1 e OP.
-  - `sepolia` usa `configVariable("SEPOLIA_RPC_URL")` e `configVariable("SEPOLIA_PRIVATE_KEY")`.
+  - `hardhatMainnet` and `hardhatOp` are simulated networks (EDR) for L1 and OP.
+  - `sepolia` uses `configVariable("SEPOLIA_RPC_URL")` and `configVariable("SEPOLIA_PRIVATE_KEY")`.
 
-## Contratos e interfaces (explicacao detalhada)
+## Contracts and interfaces (detailed explanation)
 
 ### `contracts/Modifiers.sol`
 
-Erros e modificadores reutilizados em varios contratos.
+Reusable errors and modifiers used in several contracts.
 
-- `error ZeroAddress()` dispara quando um endereco zero e passado.
-- `error BadTier()` dispara quando o risk tier e invalido.
+- `error ZeroAddress()` fires when a zero address is passed.
+- `error BadTier()` fires when the risk tier is invalid.
 
-Modificadores:
-- `validAddress(address a)`: revert se `a == address(0)`.
-- `invalidTier(uint8 riskTier)`: revert se `riskTier == 0` ou `riskTier > 5`.
-  - Regra implicita: risk tier valido e 1..5.
+Modifiers:
+- `validAddress(address a)`: revert if `a == address(0)`.
+- `invalidTier(uint8 riskTier)`: revert if `riskTier == 0` or `riskTier > 5`.
+  - Implicit rule: valid risk tier is 1..5.
 
 ### `contracts/interfaces/IStrategy.sol`
 
-Interface padrao de strategies.
+Standard strategy interface.
 
-Erros:
-- `NotVault()`: funcoes exclusivas do vault.
-- `NotInitialized()`: strategy ainda nao inicializada.
-- `AlreadyInitialized()`: inicializacao repetida.
-- `InvalidAddress()`: endereco invalido nos params.
-- `AssetMismatch()`: asset nao bate com o esperado.
+Errors:
+- `NotVault()`: vault-only functions.
+- `NotInitialized()`: strategy not initialized yet.
+- `AlreadyInitialized()`: repeated initialization.
+- `InvalidAddress()`: invalid address in params.
+- `AssetMismatch()`: asset does not match expected.
 
-Eventos:
-- `Initialized(asset, vault)`: emitido na inicializacao.
-- `Allocated(assets)`: emitido quando assets vao para o protocolo externo.
-- `Deallocated(assets)`: emitido quando assets voltam para o vault.
+Events:
+- `Initialized(asset, vault)`: emitted on initialization.
+- `Allocated(assets)`: emitted when assets are sent to external protocol.
+- `Deallocated(assets)`: emitted when assets return to the vault.
 
-Funcoes:
-- `initialize(asset_, vault_, initData)`: configura a strategy com asset, vault e dados externos.
-- `allocate(assets)`: aloca assets para gerar yield.
-- `deallocate(assets)`: resgata assets do yield.
-- `totalManagedAssets()`: total sob gestao na strategy.
-- `asset()` e `vault()`: getters basicos.
+Functions:
+- `initialize(asset_, vault_, initData)`: configures the strategy with asset, vault, and external data.
+- `allocate(assets)`: allocates assets to generate yield.
+- `deallocate(assets)`: redeems assets from yield.
+- `totalManagedAssets()`: total under management in the strategy.
+- `asset()` and `vault()`: basic getters.
 
 ### `contracts/interfaces/IStrategyRegistry.sol`
 
-Registry de strategies com curadoria e metadata.
+Strategy registry with curation and metadata.
 
 - `Status`: `Unverified`, `Approved`, `Deprecated`.
-- `StrategyInfo` guarda existencia, status, template, handler, criador, asset, riskTier, metadata e timestamps.
+- `StrategyInfo` stores existence, status, template, handler, creator, asset, riskTier, metadata, and timestamps.
 
-Eventos principais:
-- `FactorySet` define a factory permitida.
-- `StrategyRegistered` e eventos de update.
+Main events:
+- `FactorySet` defines the allowed factory.
+- `StrategyRegistered` and update events.
 
-Funcoes principais:
-- `registerStrategy(...)`: chamado apenas pela factory.
-- `setStatus`, `updateMetadata`, `setRiskTier`: administracao do owner.
-- `getInfo`, `getStatus`, `isApproved`: consultas.
-- `totalStrategies`, `strategyAt`: enumeracao.
+Main functions:
+- `registerStrategy(...)`: called only by the factory.
+- `setStatus`, `updateMetadata`, `setRiskTier`: owner administration.
+- `getInfo`, `getStatus`, `isApproved`: queries.
+- `totalStrategies`, `strategyAt`: enumeration.
 
 ### `contracts/interfaces/IVaultRegistry.sol`
 
-Registry de vaults.
+Vault registry.
 
-- `VaultType`: `Official` ou `Community`.
+- `VaultType`: `Official` or `Community`.
 - `Status`: `Unlisted`, `Listed`, `Blocked`.
-- `VaultInfo` guarda existencia, tipo, status, asset, strategy, creator, owner, riskTier, metadata e timestamps.
+- `VaultInfo` stores existence, type, status, asset, strategy, creator, owner, riskTier, metadata, and timestamps.
 
-Funcoes:
-- `registerVault(...)`: chamado apenas pela factory.
-- `setStatus`, `updateMetadata`, `setRiskTier`: administracao do owner.
-- `getInfo`, `getStatus`: consultas.
-- `totalVaults`, `vaultAt`: enumeracao.
+Functions:
+- `registerVault(...)`: called only by the factory.
+- `setStatus`, `updateMetadata`, `setRiskTier`: owner administration.
+- `getInfo`, `getStatus`: queries.
+- `totalVaults`, `vaultAt`: enumeration.
 
 ### `contracts/interfaces/ITemplateHandler.sol`
 
-Interface para handlers de templates.
+Template handler interface.
 
-- `buildInitData(asset, params)`: constroi o `initData` a ser passado para `IStrategy.initialize`.
-- `handlerId()`: identificador estavel do handler (util para frontend).
+- `buildInitData(asset, params)`: builds the `initData` to pass into `IStrategy.initialize`.
+- `handlerId()`: stable handler identifier (useful for frontend).
 
 ### `contracts/interfaces/IHandlerRegistry.sol`
 
-Registry de handlers.
+Handler registry.
 
 - `Status`: `Inactive`, `Approved`, `Deprecated`.
-- `HandlerInfo`: dados do handler (status, id, timestamps).
+- `HandlerInfo`: handler data (status, id, timestamps).
 
-Funcoes:
-- `registerHandler(handler)`: registra handler e captura `handlerId()`.
+Functions:
+- `registerHandler(handler)`: registers handler and captures `handlerId()`.
 - `setHandlerStatus(handler, newStatus)`.
 - `getStatus`, `getHandlerId`, `getInfo`, `exists`.
 - `totalHandlers`, `handlerAt`.
 
 ### `contracts/interfaces/IAavePool.sol`
 
-Interface minima para Aave Pool.
+Minimal interface for Aave Pool.
 
 - `supply(asset, amount, onBehalfOf, referralCode)`.
 - `withdraw(asset, amount, to)`.
 
 ### `contracts/interfaces/IAToken.sol`
 
-Interface minima do aToken da Aave.
+Minimal interface for Aave aToken.
 
-- `balanceOf(user)` retorna saldo do aToken.
+- `balanceOf(user)` returns the aToken balance.
 
 ### `contracts/interfaces/IAaveProtocolDataProvider.sol`
 
-Interface minima do DataProvider da Aave.
+Minimal interface for the Aave DataProvider.
 
-- `getReserveTokensAddresses(asset)` retorna addresses de aToken, stableDebt e variableDebt.
+- `getReserveTokensAddresses(asset)` returns aToken, stableDebt, and variableDebt addresses.
 
 ### `contracts/Velt.sol` (Vault ERC-4626)
 
-Vault clonavel que implementa ERC-4626 e integra com uma strategy.
+Clonable vault that implements ERC-4626 and integrates with a strategy.
 
-Estado:
-- `strategy`: endereco da strategy ativa.
-- `maxTotalAssets`: cap do total de assets.
-- `paused`: pausa operacoes.
-- `liquidityBps`: porcentagem do total mantida liquida no vault (0-10_000).
+State:
+- `strategy`: address of the active strategy.
+- `maxTotalAssets`: cap on total assets.
+- `paused`: pauses operations.
+- `liquidityBps`: percentage of total kept liquid in the vault (0-10_000).
 
-Eventos:
+Events:
 - `PausedSet`, `MaxTotalAssetsSet`, `LiquidityBpsSet`, `StrategySet`.
 
-Modificadores:
-- `notPaused()`: revert se `paused`.
+Modifiers:
+- `notPaused()`: revert if `paused`.
 - `validateLiquidity(bps)`: `bps <= 10_000`.
 - `capNonZero(cap)`: `cap != 0`.
 - `notFull(assets)`: `totalAssets() + assets <= maxTotalAssets`.
-- `strategySet()`: strategy precisa existir.
+- `strategySet()`: strategy must exist.
 
-Funcoes principais:
+Main functions:
 - `initialize(asset, name, symbol, strategy, liquidityBps, maxTotalAssets, owner)`
-  - Inicializa ERC20 + ERC4626 + Ownable + ReentrancyGuard.
-  - Valida asset/strategy/owner.
-  - Valida `liquidityBps` e `maxTotalAssets`.
-  - Checa `IStrategy(strategy).asset()` para garantir que strategy e asset batem.
-  - Salva parametros e emite eventos.
+  - Initializes ERC20 + ERC4626 + Ownable + ReentrancyGuard.
+  - Validates asset/strategy/owner.
+  - Validates `liquidityBps` and `maxTotalAssets`.
+  - Checks `IStrategy(strategy).asset()` to ensure strategy and asset match.
+  - Saves params and emits events.
 
-- Administracao (apenas owner):
+- Administration (owner-only):
   - `setPaused(bool)`.
   - `setMaxTotalAssets(uint256)`.
   - `setLiquidityBps(uint16)`.
-  - `setStrategy(address)` valida que o asset da strategy bate com o asset do vault.
+  - `setStrategy(address)` validates that the strategy asset matches the vault asset.
 
 - Overrides:
-  - `decimals()`: usa o decimals do ERC4626.
-  - `totalAssets()`: soma saldo local do vault com `IStrategy.totalManagedAssets()`.
+  - `decimals()`: uses the ERC4626 decimals.
+  - `totalAssets()`: sums local vault balance with `IStrategy.totalManagedAssets()`.
 
-- Funcoes ERC-4626 sobrescritas:
-  - `deposit(assets, receiver)` e `mint(shares, receiver)`:
-    - Verificam `notPaused` e `notFull`.
-    - Executam o fluxo ERC-4626 base.
-    - Chamam `_afterDeposit()`.
-  - `withdraw(assets, receiver, owner)` e `redeem(shares, receiver, owner)`:
-    - Verificam `notPaused`.
-    - Chamam `_beforeWithdraw(assetsNeeded)` antes do saque.
+- Overridden ERC-4626 functions:
+  - `deposit(assets, receiver)` and `mint(shares, receiver)`:
+    - Check `notPaused` and `notFull`.
+    - Execute base ERC-4626 flow.
+    - Call `_afterDeposit()`.
+  - `withdraw(assets, receiver, owner)` and `redeem(shares, receiver, owner)`:
+    - Check `notPaused`.
+    - Call `_beforeWithdraw(assetsNeeded)` before withdrawal.
 
-- Logica de yield:
+- Yield logic:
   - `_afterDeposit()`:
-    - Calcula `local` (saldo no vault) e `target = totalAssets * liquidityBps / 10_000`.
-    - Se `local > target`, aprova e aloca a diferenca para a strategy.
+    - Computes `local` (vault balance) and `target = totalAssets * liquidityBps / 10_000`.
+    - If `local > target`, approves and allocates the difference to the strategy.
   - `_beforeWithdraw(assetsNeeded)`:
-    - Se saldo local e suficiente, nao faz nada.
-    - Caso contrario, chama `strategy.deallocate` para trazer liquidez.
+    - If local balance is sufficient, do nothing.
+    - Otherwise, call `strategy.deallocate` to bring liquidity back.
 
-- `pricePerShare()` retorna `convertToAssets(1e18)` para consulta de preco por share.
+- `pricePerShare()` returns `convertToAssets(1e18)` for share price queries.
 
 ### `contracts/templates/StrategyAaveConservative.sol`
 
-Strategy template para alocar ativos na Aave de forma conservadora.
+Strategy template to allocate assets to Aave conservatively.
 
-Estado:
-- `initialized`: controla inicializacao unica.
-- `asset`: endereco do token gerenciado.
-- `vault`: endereco do vault autorizado.
+State:
+- `initialized`: controls one-time initialization.
+- `asset`: address of the managed token.
+- `vault`: address of the authorized vault.
 - `pool`: `IAavePool`.
-- `aToken`: `IAToken` para medir total gerenciado.
+- `aToken`: `IAToken` to measure total managed.
 
-Modificadores:
-- `onlyVault()`: apenas o vault pode chamar allocate/deallocate.
-- `isInitialized()`: exige `initialized == true`.
-- `alreadyInitialized()`: reverte se ja inicializada.
+Modifiers:
+- `onlyVault()`: only the vault can call allocate/deallocate.
+- `isInitialized()`: requires `initialized == true`.
+- `alreadyInitialized()`: revert if already initialized.
 
-Funcoes:
+Functions:
 - `initialize(asset, vault, initData)`:
-  - `initData` contem `(pool, aToken)`.
-  - Valida enderecos e marca `initialized`.
-  - Define asset, vault, pool e aToken.
-  - Chama `aToken.balanceOf(address(this))` como sanity check.
-  - Emite `Initialized`.
+  - `initData` contains `(pool, aToken)`.
+  - Validates addresses and marks `initialized`.
+  - Sets asset, vault, pool, and aToken.
+  - Calls `aToken.balanceOf(address(this))` as a sanity check.
+  - Emits `Initialized`.
 
 - `allocate(assets)`:
-  - Nao faz nada se `assets == 0`.
-  - Aprova e chama `pool.supply`.
-  - Emite `Allocated`.
+  - Does nothing if `assets == 0`.
+  - Approves and calls `pool.supply`.
+  - Emits `Allocated`.
 
 - `deallocate(assets)`:
-  - Nao faz nada se `assets == 0`.
-  - Chama `pool.withdraw` e envia para o vault.
-  - Emite `Deallocated`.
+  - Does nothing if `assets == 0`.
+  - Calls `pool.withdraw` and sends to the vault.
+  - Emits `Deallocated`.
 
 - `totalManagedAssets()`:
-  - Retorna `aToken.balanceOf(address(this))`.
+  - Returns `aToken.balanceOf(address(this))`.
 
 ### `contracts/handlers/AaveConservativeHandler.sol`
 
-Handler que cria `initData` para o template Aave.
+Handler that creates `initData` for the Aave template.
 
-Estado:
-- `aavePoolAllowed`: allowlist de pools.
-- `aaveDataProviderAllowed`: allowlist de data providers.
+State:
+- `aavePoolAllowed`: allowlist of pools.
+- `aaveDataProviderAllowed`: allowlist of data providers.
 
-Eventos:
-- `AavePoolAllowedSet` e `AaveDataProviderAllowedSet`.
+Events:
+- `AavePoolAllowedSet` and `AaveDataProviderAllowedSet`.
 
-Funcoes:
-- `handlerId()`: retorna `keccak256("AAVE_CONSERVATIVE_HANDLER")`.
-- `setAavePoolAllowed(pool, allowed)` e `setAaveDataProviderAllowed(provider, allowed)`:
-  - Apenas owner, valida endereco.
+Functions:
+- `handlerId()`: returns `keccak256("AAVE_CONSERVATIVE_HANDLER")`.
+- `setAavePoolAllowed(pool, allowed)` and `setAaveDataProviderAllowed(provider, allowed)`:
+  - Owner-only, validates address.
 
 - `buildInitData(asset, params)`:
-  - `params` contem `(aavePool, dataProvider)`.
-  - Valida enderecos e allowlists.
-  - Usa `IAaveProtocolDataProvider` para obter `aToken`.
-  - Reverte se asset nao e suportado.
-  - Retorna `abi.encode(aavePool, aToken)` para a strategy.
+  - `params` contains `(aavePool, dataProvider)`.
+  - Validates addresses and allowlists.
+  - Uses `IAaveProtocolDataProvider` to get `aToken`.
+  - Reverts if the asset is not supported.
+  - Returns `abi.encode(aavePool, aToken)` for the strategy.
 
 ### `contracts/factory/StrategyFactory.sol`
 
-Factory que cria clones de strategies a partir de templates.
+Factory that creates strategy clones from templates.
 
-Estado:
-- `strategyRegistry`: registry de strategies.
-- `handlerRegistry`: registry de handlers.
-- `templateConfig`: mapa `template -> {allowed, handler}`.
+State:
+- `strategyRegistry`: strategy registry.
+- `handlerRegistry`: handler registry.
+- `templateConfig`: map `template -> {allowed, handler}`.
 
-Eventos:
+Events:
 - `StrategyRegistrySet`, `HandlerRegistrySet`, `TemplateConfigured`.
 - `StrategyCreated`.
 
-Funcoes:
-- `setStrategyRegistry(newRegistry)` e `setHandlerRegistry(newRegistry)`:
-  - Apenas owner.
+Functions:
+- `setStrategyRegistry(newRegistry)` and `setHandlerRegistry(newRegistry)`:
+  - Owner-only.
 - `configureTemplate(template, handler, allowed)`:
-  - Define qual handler valida o template e se o template esta allowlisted.
+  - Defines which handler validates the template and whether the template is allowlisted.
 
 - `createStrategy(template, asset, vault, params, riskTier, metadataURI)`:
-  - Valida enderecos e busca `TemplateConfig`.
-  - Reverte se template nao permitido ou handler ausente.
-  - Exige `handlerRegistry` configurado e handler aprovado.
-  - Chama `handler.buildInitData(asset, params)`.
-  - Cria clone do template (`EIP-1167`).
-  - Inicializa a strategy com `asset`, `vault`, `initData`.
-  - Registra no `StrategyRegistry` (status inicial `Unverified`).
-  - Emite `StrategyCreated`.
+  - Validates addresses and loads `TemplateConfig`.
+  - Reverts if template is not allowed or handler is missing.
+  - Requires `handlerRegistry` set and handler approved.
+  - Calls `handler.buildInitData(asset, params)`.
+  - Creates clone of template (`EIP-1167`).
+  - Initializes the strategy with `asset`, `vault`, `initData`.
+  - Registers in `StrategyRegistry` (initial status `Unverified`).
+  - Emits `StrategyCreated`.
 
 ### `contracts/factory/VaultFactory.sol`
 
-Factory que cria clones de vaults Velt.
+Factory that creates Velt vault clones.
 
-Estado:
-- `veltTemplate`: implementacao clonada do vault.
-- `vaultRegistry`: registry de vaults.
-- `strategyRegistry`: registry de strategies (para curadoria).
-- `protocolOwner`: owner padrao de vaults oficiais.
+State:
+- `veltTemplate`: vault implementation cloned.
+- `vaultRegistry`: vault registry.
+- `strategyRegistry`: strategy registry (for curation).
+- `protocolOwner`: default owner of official vaults.
 
-Eventos:
+Events:
 - `VeltTemplateSet`, `VaultRegistrySet`, `StrategyRegistrySet`, `ProtocolOwnerSet`.
 - `VaultCreated`.
 
-Modificadores:
-- `validateCreateParams(liquidityBps, cap)`: valida bps e cap.
-- `requireStrategyApproved(strategy)`: exige status Approved.
-- `requireStrategyApprovedOrUnverified(strategy)`: permite Approved ou Unverified.
+Modifiers:
+- `validateCreateParams(liquidityBps, cap)`: validates bps and cap.
+- `requireStrategyApproved(strategy)`: requires Approved status.
+- `requireStrategyApprovedOrUnverified(strategy)`: allows Approved or Unverified.
 
-Funcoes:
+Functions:
 - `setVeltTemplate`, `setVaultRegistry`, `setStrategyRegistry`, `setProtocolOwner`:
-  - Apenas owner.
+  - Owner-only.
 
 - `createOfficialVault(...)`:
-  - Exige strategy Approved.
-  - Clona `veltTemplate`.
-  - Inicializa o vault com `protocolOwner` como owner.
-  - Registra no `VaultRegistry` como `Official`.
-  - Emite `VaultCreated`.
+  - Requires Approved strategy.
+  - Clones `veltTemplate`.
+  - Initializes the vault with `protocolOwner` as owner.
+  - Registers in `VaultRegistry` as `Official`.
+  - Emits `VaultCreated`.
 
 - `createCommunityVault(...)`:
-  - Permite strategy Approved ou Unverified.
-  - Clona `veltTemplate`.
-  - Inicializa o vault com `msg.sender` como owner.
-  - Registra no `VaultRegistry` como `Community`.
-  - Emite `VaultCreated`.
+  - Allows Approved or Unverified strategy.
+  - Clones `veltTemplate`.
+  - Initializes the vault with `msg.sender` as owner.
+  - Registers in `VaultRegistry` as `Community`.
+  - Emits `VaultCreated`.
 
 ### `contracts/registry/StrategyRegistry.sol`
 
-Registry de strategies, controlado por owner, escrito apenas pela factory.
+Strategy registry, owner-controlled, written only by the factory.
 
-Estado:
-- `factory`: endereco autorizado a registrar.
+State:
+- `factory`: authorized address to register.
 - `strategies`: map `strategy -> StrategyInfo`.
-- `strategyList`: lista para enumeracao.
+- `strategyList`: list for enumeration.
 
-Funcoes:
+Functions:
 - `setFactory(newFactory)`:
-  - Apenas owner.
+  - Owner-only.
 - `registerStrategy(...)`:
-  - Apenas factory.
-  - Valida enderecos e riskTier (1..5).
-  - Status inicial `Unverified`.
+  - Factory-only.
+  - Validates addresses and riskTier (1..5).
+  - Initial status `Unverified`.
 - `setStatus`, `updateMetadata`, `setRiskTier`:
-  - Apenas owner.
+  - Owner-only.
 - `getInfo`, `getStatus`, `isApproved`, `totalStrategies`, `strategyAt`.
 
 ### `contracts/registry/VaultRegistry.sol`
 
-Registry de vaults, controlado por owner, escrito apenas pela factory.
+Vault registry, owner-controlled, written only by the factory.
 
-Estado:
-- `factory`: endereco autorizado a registrar.
+State:
+- `factory`: authorized address to register.
 - `vaults`: map `vault -> VaultInfo`.
-- `vaultList`: lista para enumeracao.
+- `vaultList`: list for enumeration.
 
-Funcoes:
+Functions:
 - `setFactory(newFactory)`:
-  - Apenas owner.
+  - Owner-only.
 - `registerVault(...)`:
-  - Apenas factory.
-  - Valida enderecos e riskTier (1..5).
-  - Status inicial `Unlisted`.
+  - Factory-only.
+  - Validates addresses and riskTier (1..5).
+  - Initial status `Unlisted`.
 - `setStatus`, `updateMetadata`, `setRiskTier`:
-  - Apenas owner.
+  - Owner-only.
 - `getInfo`, `getStatus`, `totalVaults`, `vaultAt`.
 
 ### `contracts/registry/HandlerRegistry.sol`
 
-Registry de handlers que constroem initData de templates.
+Registry of handlers that build initData for templates.
 
-Estado:
+State:
 - `handlers`: map `handler -> HandlerInfo`.
-- `handlerList`: lista para enumeracao.
+- `handlerList`: list for enumeration.
 
-Funcoes:
+Functions:
 - `registerHandler(handler)`:
-  - Apenas owner.
-  - Lê `handlerId()` do handler.
-  - Salva com status inicial `Inactive`.
+  - Owner-only.
+  - Reads `handlerId()` from the handler.
+  - Saves with initial status `Inactive`.
 - `setHandlerStatus(handler, newStatus)`:
-  - Apenas owner.
+  - Owner-only.
 - `getStatus`, `getHandlerId`, `getInfo`, `exists`.
 - `totalHandlers`, `handlerAt`.
 
-## Scripts e exemplos
+## Scripts and examples
 
 ### `scripts/send-op-tx.ts`
 
-Script de exemplo que conecta a rede `hardhatOp` e envia uma transacao simples (1 wei) do signer para ele mesmo. Serve para validar conectividade e suporte ao chainType OP.
+Example script that connects to the `hardhatOp` network and sends a simple transaction (1 wei) from the signer to itself. Used to validate connectivity and OP chainType support.
 
-### `ignition/modules/Counter.ts` e `test/Counter.ts`
+### `ignition/modules/Counter.ts` and `test/Counter.ts`
 
-Arquivos de exemplo do Hardhat (Counter). O contrato `Counter` nao existe em `contracts/`, entao:
-- `npx hardhat test` deve falhar caso esses testes sejam executados.
-- Caso queira usar, adicione um contrato `Counter.sol` ou remova/atualize os testes.
+Hardhat example files (Counter). The `Counter` contract does not exist in `contracts/`, so:
+- `npx hardhat test` should fail if these tests are executed.
+- If you want to use them, add a `Counter.sol` contract or remove/update the tests.
 
-## Fluxo completo (end-to-end)
+## Full flow (end-to-end)
 
-Abaixo esta o fluxo completo do protocolo, desde configuracao inicial ate depositos e resgates.
+Below is the full protocol flow, from initial setup to deposits and withdrawals.
 
-### 1) Bootstrap e curadoria (admin)
+### 1) Bootstrap and curation (admin)
 
-1. Deploy de contratos base:
+1. Deploy base contracts:
    - `HandlerRegistry`, `StrategyRegistry`, `VaultRegistry`.
-   - Templates: `StrategyAaveConservative` e `Velt` (implementacoes).
-   - Factories: `StrategyFactory` e `VaultFactory`.
+   - Templates: `StrategyAaveConservative` and `Velt` (implementations).
+   - Factories: `StrategyFactory` and `VaultFactory`.
    - Handlers: `AaveConservativeHandler`.
 
-2. Configurar registries/factories:
+2. Configure registries/factories:
    - `StrategyRegistry.setFactory(StrategyFactory)`.
    - `VaultRegistry.setFactory(VaultFactory)`.
    - `StrategyFactory.setHandlerRegistry(HandlerRegistry)`.
 
-3. Registrar e aprovar o handler:
+3. Register and approve the handler:
    - `HandlerRegistry.registerHandler(AaveConservativeHandler)`.
    - `HandlerRegistry.setHandlerStatus(handler, Approved)`.
 
-4. Configurar template:
+4. Configure template:
    - `StrategyFactory.configureTemplate(template, handler, true)`.
 
-### 2) Criacao de strategy (usuario)
+### 2) Strategy creation (user)
 
-Fluxo:
+Flow:
 
 ```
-Usuario
+User
   -> StrategyFactory.createStrategy(template, asset, vault, params, riskTier, metadata)
-    -> valida template/handler
+    -> validate template/handler
     -> handler.buildInitData(asset, params)
-    -> clone do template (EIP-1167)
+    -> clone template (EIP-1167)
     -> strategy.initialize(asset, vault, initData)
     -> StrategyRegistry.registerStrategy(..., status = Unverified)
-    -> emite StrategyCreated
+    -> emit StrategyCreated
 ```
 
-Notas:
-- `params` e interpretado pelo handler (no caso Aave: pool + dataProvider).
-- `riskTier` deve ser 1..5.
+Notes:
+- `params` is interpreted by the handler (Aave: pool + dataProvider).
+- `riskTier` must be 1..5.
 
-### 3) Criacao de vault (usuario)
+### 3) Vault creation (user)
 
-Fluxo oficial:
+Official flow:
 
 ```
-Usuario
+User
   -> VaultFactory.createOfficialVault(...)
-    -> exige strategy Approved
+    -> require strategy Approved
     -> clone Velt
     -> Velt.initialize(..., owner = protocolOwner)
     -> VaultRegistry.registerVault(..., type = Official)
-    -> emite VaultCreated
+    -> emit VaultCreated
 ```
 
-Fluxo community:
+Community flow:
 
 ```
-Usuario
+User
   -> VaultFactory.createCommunityVault(...)
-    -> strategy Approved ou Unverified
+    -> strategy Approved or Unverified
     -> clone Velt
     -> Velt.initialize(..., owner = msg.sender)
     -> VaultRegistry.registerVault(..., type = Community)
-    -> emite VaultCreated
+    -> emit VaultCreated
 ```
 
-### 4) Depositos e resgates (usuarios finais)
+### 4) Deposits and withdrawals (end users)
 
-Fluxo de deposito/mint:
+Deposit/mint flow:
 
 ```
-Usuario
+User
   -> Velt.deposit / Velt.mint
-    -> ERC4626 deposita e emite shares
+    -> ERC4626 deposits and mints shares
     -> _afterDeposit:
-         calcula target = totalAssets * liquidityBps / 10_000
-         se saldo local > target:
-           aloca excedente via strategy.allocate
+         compute target = totalAssets * liquidityBps / 10_000
+         if local balance > target:
+           allocate excess via strategy.allocate
 ```
 
-Fluxo de withdraw/redeem:
+Withdraw/redeem flow:
 
 ```
-Usuario
+User
   -> Velt.withdraw / Velt.redeem
     -> _beforeWithdraw:
-         se saldo local < assetsNeeded:
+         if local balance < assetsNeeded:
            strategy.deallocate(assetsNeeded - local)
-    -> ERC4626 queima shares e transfere assets
+    -> ERC4626 burns shares and transfers assets
 ```
 
-## Regras e invariantes importantes
+## Important rules and invariants
 
-- `riskTier` sempre entre 1 e 5.
-- `liquidityBps` sempre entre 0 e 10_000.
-- `maxTotalAssets` nunca zero.
-- Strategy precisa ter `asset` igual ao asset do vault.
-- Strategies so podem ser criadas via `StrategyFactory` (curadoria no template + handler).
-- Registries so registram via factory.
+- `riskTier` is always between 1 and 5.
+- `liquidityBps` is always between 0 and 10_000.
+- `maxTotalAssets` is never zero.
+- Strategy must have `asset` equal to the vault asset.
+- Strategies can only be created via `StrategyFactory` (template + handler curation).
+- Registries only register via factory.
